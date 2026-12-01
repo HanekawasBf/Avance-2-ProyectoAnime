@@ -1,72 +1,63 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
+import Icono from "./Icono";
 
-function MenuFiltros({
-  onCerrar,
-  busqueda,
-  setBusqueda,
-  genero,
-  setGenero,
-  orden,
-  setOrden,
-  soloFavoritos,
-  setSoloFavoritos,
-}) {
-  const [generos, setGeneros] = useState(["Todos"]);
-
+function MenuFiltros({ filtros, setFiltros, generos, onCerrar, total }) {
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/api/generos/")
-      .then((res) => res.json())
-      .then((datos) => setGeneros(["Todos", ...datos]))
-      .catch(() => {});
-  }, []);
+    const alTeclear = (e) => e.key === "Escape" && onCerrar();
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, [onCerrar]);
 
-  function limpiar() {
-    setBusqueda("");
-    setGenero("Todos");
-    setOrden("ninguno");
-    setSoloFavoritos(false);
-  }
+  const cambiar = (campo) => (e) =>
+    setFiltros({ ...filtros, [campo]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
 
   return (
-    <aside className="panel">
-      <div className="panel-top">
-        <h2>Filtros</h2>
-        <button className="panel-close" onClick={onCerrar}>✕</button>
-      </div>
+    <>
+      <div className="panel-fondo" onClick={onCerrar} aria-hidden="true" />
+      <aside className="panel" aria-label="Filtros">
+        <div className="panel-top">
+          <h2>Filtros</h2>
+          <button type="button" className="icono-btn" onClick={onCerrar} aria-label="Cerrar filtros">
+            <Icono nombre="cerrar" />
+          </button>
+        </div>
 
-      <label>Buscar por título</label>
-      <input
-        type="text"
-        value={busqueda}
-        onChange={(e) => setBusqueda(e.target.value)}
-        placeholder="Ej: Death Note"
-      />
+        <label htmlFor="f-busqueda">Buscar por título</label>
+        <input id="f-busqueda" type="search" value={filtros.busqueda} onChange={cambiar("busqueda")} placeholder="Ej: Death Note" />
 
-      <label>Género</label>
-      <select value={genero} onChange={(e) => setGenero(e.target.value)}>
-        {generos.map((g) => (
-          <option key={g} value={g}>{g}</option>
-        ))}
-      </select>
+        <label htmlFor="f-genero">Género</label>
+        <select id="f-genero" value={filtros.genero} onChange={cambiar("genero")}>
+          <option value="Todos">Todos</option>
+          {generos.map((g) => <option key={g} value={g}>{g}</option>)}
+        </select>
 
-      <label>Ordenar por</label>
-      <select value={orden} onChange={(e) => setOrden(e.target.value)}>
-        <option value="ninguno">Sin ordenar</option>
-        <option value="calificacion">Mejor calificación</option>
-        <option value="anio">Más reciente</option>
-      </select>
+        <label htmlFor="f-estado">Estado</label>
+        <select id="f-estado" value={filtros.estado} onChange={cambiar("estado")}>
+          <option value="Todos">Todos</option>
+          <option value="Finalizado">Finalizado</option>
+          <option value="En emisión">En emisión</option>
+        </select>
 
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={soloFavoritos}
-          onChange={(e) => setSoloFavoritos(e.target.checked)}
-        />
-        Solo favoritos
-      </label>
+        <label htmlFor="f-orden">Ordenar por</label>
+        <select id="f-orden" value={filtros.orden} onChange={cambiar("orden")}>
+          <option value="ninguno">Sin ordenar</option>
+          <option value="calificacion">Mejor calificación</option>
+          <option value="anio">Más reciente</option>
+          <option value="antiguo">Más antiguo</option>
+          <option value="titulo">Título (A-Z)</option>
+        </select>
 
-      <button className="panel-clear" onClick={limpiar}>Limpiar filtros</button>
-    </aside>
+        <label className="check">
+          <input type="checkbox" checked={filtros.soloFavoritos} onChange={cambiar("soloFavoritos")} />
+          Solo favoritos
+        </label>
+
+        <p className="panel-total">{total} resultado{total === 1 ? "" : "s"}</p>
+        <button type="button" className="panel-clear" onClick={() => setFiltros({ busqueda: "", genero: "Todos", estado: "Todos", orden: "ninguno", soloFavoritos: false })}>
+          Limpiar filtros
+        </button>
+      </aside>
+    </>
   );
 }
 

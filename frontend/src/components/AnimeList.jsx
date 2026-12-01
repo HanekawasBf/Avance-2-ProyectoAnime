@@ -1,15 +1,10 @@
 import AnimeCard from "./AnimeCard";
 
-function AnimeList({ animes, favoritos, onFavorito }) {
+function AnimeList({ animes }) {
   return (
     <div className="anime-list">
       {animes.map((anime) => (
-        <AnimeCard
-          key={anime.id}
-          anime={anime}
-          esFavorito={favoritos.includes(anime.id)}
-          onFavorito={onFavorito}
-        />
+        <AnimeCard key={anime.id} anime={anime} />
       ))}
     </div>
   );

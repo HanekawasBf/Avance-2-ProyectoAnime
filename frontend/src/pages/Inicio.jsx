@@ -1,321 +1,130 @@
-
-import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
-import Navbar from "../components/Navbar";
-import MenuFiltros from "../components/MenuFiltros";
-import MejoresCalificados from "../components/MejoresCalificados";
+import { useMemo, useState } from "react";
+import { api } from "../api";
+import { useFavoritos } from "../context/FavoritosContext";
+import { useDebounce } from "../hooks/useDebounce";
+import { useFetch } from "../hooks/useFetch";
+import { useTitulo } from "../hooks/useTitulo";
 import AnimeList from "../components/AnimeList";
-import Portada from "../components/Portada";
+import Carrusel from "../components/Carrusel";
+import EstadoError from "../components/EstadoError";
+import Esqueleto from "../components/Esqueleto";
+import Icono from "../components/Icono";
+import Layout from "../components/Layout";
+import MejoresCalificados from "../components/MejoresCalificados";
+import MenuFiltros from "../components/MenuFiltros";
+
+const FILTROS_INICIALES = {
+  busqueda: "",
+  genero: "Todos",
+  estado: "Todos",
+  orden: "ninguno",
+  soloFavoritos: false,
+};
+
+const ORDENADORES = {
+  calificacion: (a, b) => b.calificacion - a.calificacion,
+  anio: (a, b) => b.anio - a.anio,
+  antiguo: (a, b) => a.anio - b.anio,
+  titulo: (a, b) => a.titulo.localeCompare(b.titulo, "es"),
+};
 
 function Inicio() {
-  const [animes, setAnimes] = useState([]);
-  const [error, setError] = useState(false);
+  useTitulo("");
+  const { datos: animes, cargando, error, recargar } = useFetch(api.animes);
+  const { favoritos } = useFavoritos();
   const [menuAbierto, setMenuAbierto] = useState(false);
-  const [busqueda, setBusqueda] = useState("");
-  const [genero, setGenero] = useState("Todos");
-  const [orden, setOrden] = useState("ninguno");
-  const [soloFavoritos, setSoloFavoritos] = useState(false);
-
-  const [favoritos, setFavoritos] = useState(
-    JSON.parse(localStorage.getItem("favoritos")) || []
-  );
-
+  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
   const [categoriaAbierta, setCategoriaAbierta] = useState(null);
 
-  useEffect(() => {
-    fetch("http://127.0.0.1:8000/api/animes/")
-      .then((res) => {
-        if (!res.ok) throw new Error("Error al cargar");
-        return res.json();
-      })
-      .then((datos) => setAnimes(datos))
-      .catch(() => setError(true));
-  }, []);
+  const busqueda = useDebounce(filtros.busqueda);
+  const lista = useMemo(() => animes ?? [], [animes]);
 
-  function alternarFavorito(id) {
-    let nuevos;
-
-    if (favoritos.includes(id)) {
-      nuevos = favoritos.filter((f) => f !== id);
-    } else {
-      nuevos = [...favoritos, id];
-    }
-
-    setFavoritos(nuevos);
-    localStorage.setItem("favoritos", JSON.stringify(nuevos));
-  }
-
-  const mejores = [...animes]
-    .filter((a) => a.calificacion > 0)
-    .sort((a, b) => b.calificacion - a.calificacion)
-    .slice(0, 5);
-
-  const sinFiltros =
-    busqueda === "" && genero === "Todos" && !soloFavoritos;
-
-  let lista = animes.filter((a) =>
-    a.titulo.toLowerCase().includes(busqueda.toLowerCase())
+  const generos = useMemo(
+    () => [...new Set(lista.flatMap((a) => a.generos))].sort((a, b) => a.localeCompare(b, "es")),
+    [lista]
   );
 
-  if (genero !== "Todos") {
-    lista = lista.filter((a) => a.genero === genero);
-  }
+  const mejores = useMemo(
+    () => lista.filter((a) => a.calificacion > 0).sort((a, b) => b.calificacion - a.calificacion).slice(0, 8),
+    [lista]
+  );
 
-  if (soloFavoritos) {
-    lista = lista.filter((a) => favoritos.includes(a.id));
-  }
+  const sinFiltros =
+    filtros.busqueda === "" && filtros.genero === "Todos" && filtros.estado === "Todos" && !filtros.soloFavoritos;
 
-  if (orden === "calificacion") {
-    lista.sort((a, b) => b.calificacion - a.calificacion);
-  }
-
-  if (orden === "anio") {
-    lista.sort((a, b) => b.anio - a.anio);
-  }
-
-  const generos = [...new Set(animes.map((a) => a.genero).filter(Boolean))].sort();
-
-  function mostrarCategorias() {
-    setCategoriaAbierta(null);
-    setBusqueda("");
-    setGenero("Todos");
-    setSoloFavoritos(false);
-  }
+  const resultados = useMemo(() => {
+    let r = lista.filter((a) => a.titulo.toLowerCase().includes(busqueda.trim().toLowerCase()));
+    if (filtros.genero !== "Todos") r = r.filter((a) => a.generos.includes(filtros.genero));
+    if (filtros.estado !== "Todos") r = r.filter((a) => a.estado === filtros.estado);
+    if (filtros.soloFavoritos) r = r.filter((a) => favoritos.includes(a.id));
+    const ordenar = ORDENADORES[filtros.orden];
+    return ordenar ? [...r].sort(ordenar) : r;
+  }, [lista, busqueda, filtros, favoritos]);
 
   function abrirCategoria(nombre) {
     setCategoriaAbierta(nombre);
-    setBusqueda("");
-    setSoloFavoritos(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function tarjetaAnime(anime) {
+  function contenido() {
+    if (error) return <EstadoError mensaje="No se pudo conectar con el servidor. ¿Está corriendo Django?" onReintentar={recargar} />;
+    if (cargando) return <Esqueleto />;
+
+    if (categoriaAbierta) {
+      return (
+        <section className="categoria-completa">
+          <button type="button" className="boton" onClick={() => setCategoriaAbierta(null)}>
+            <Icono nombre="izquierda" tamano={16} /> Volver al catálogo
+          </button>
+          <h2>{categoriaAbierta}</h2>
+          <AnimeList animes={lista.filter((a) => a.generos.includes(categoriaAbierta))} />
+        </section>
+      );
+    }
+
+    if (sinFiltros) {
+      return (
+        <>
+          <MejoresCalificados animes={mejores} />
+          <h2>Catálogo por géneros</h2>
+          {generos.length === 0 && <p className="vacio">Todavía no hay animes registrados.</p>}
+          {generos.map((nombre) => (
+            <section className="categorias-anime" key={nombre}>
+              <div className="categoria-encabezado">
+                <h3>{nombre}</h3>
+                <button type="button" className="boton" onClick={() => abrirCategoria(nombre)}>
+                  Ver más <Icono nombre="derecha" tamano={16} />
+                </button>
+              </div>
+              <Carrusel animes={lista.filter((a) => a.generos.includes(nombre))} />
+            </section>
+          ))}
+        </>
+      );
+    }
+
     return (
-      <div className="card-wrap" key={anime.id}>
-        <Link to={`/anime/${anime.id}`} className="card">
-          <Portada src={anime.imagen} titulo={anime.titulo} />
-
-          <div className="card-body">
-            <span className="badge">{anime.genero}</span>
-            <h3>{anime.titulo}</h3>
-            <p className="card-anio">{anime.anio}</p>
-            <p className="card-rating">
-              <span className="estrellas">★</span>{" "}
-              {anime.calificacion || "Sin calificación"}
-            </p>
-          </div>
-        </Link>
-
-        <button
-          className="fav-btn"
-          onClick={() => alternarFavorito(anime.id)}
-          title="Agregar a favoritos"
-        >
-          {favoritos.includes(anime.id) ? "♥" : "♡"}
-        </button>
-      </div>
+      <>
+        <h2>{filtros.soloFavoritos ? "Mis favoritos" : filtros.genero !== "Todos" ? filtros.genero : "Resultados"}</h2>
+        {resultados.length === 0 && <p className="vacio">No se encontraron animes.</p>}
+        <AnimeList animes={resultados} />
+      </>
     );
   }
 
-  const estilosCategorias = `
-    .categorias-anime {
-      margin: 30px 0 45px;
-    }
-
-    .categoria-encabezado {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .categoria-encabezado h2 {
-      text-align: left;
-      margin: 0;
-      font-size: 23px;
-      color: var(--texto-fuerte);
-    }
-
-    .ver-mas {
-      background: var(--boton);
-      color: var(--texto-fuerte);
-      border: 1px solid var(--borde-fuerte);
-      border-radius: 7px;
-      padding: 9px 15px;
-      cursor: pointer;
-      font-weight: bold;
-      white-space: nowrap;
-    }
-
-    .ver-mas:hover {
-      background: var(--boton-hover);
-    }
-
-    .carrusel-genero {
-      display: flex;
-      gap: 18px;
-      overflow-x: auto;
-      padding: 10px 4px 18px;
-      scroll-behavior: smooth;
-    }
-
-    .carrusel-genero > .card-wrap {
-      flex: 0 0 220px;
-    }
-
-    .carrusel-genero::-webkit-scrollbar {
-      height: 7px;
-    }
-
-    .carrusel-genero::-webkit-scrollbar-thumb {
-      background: var(--borde-fuerte);
-      border-radius: 10px;
-    }
-
-    .categoria-completa {
-      margin-bottom: 25px;
-    }
-
-    .categoria-completa .anime-list {
-      margin-top: 20px;
-    }
-
-    .categoria-volver {
-      background: var(--boton);
-      color: var(--texto-fuerte);
-      border: 1px solid var(--borde);
-      border-radius: 7px;
-      padding: 10px 16px;
-      cursor: pointer;
-      margin-bottom: 20px;
-    }
-
-    @media (max-width: 600px) {
-      .carrusel-genero > .card-wrap {
-        flex-basis: 165px;
-      }
-
-      .categoria-encabezado h2 {
-        font-size: 19px;
-      }
-    }
-  `;
-
   return (
-    <>
-      <style>{estilosCategorias}</style>
-
-      <Navbar onMenu={() => setMenuAbierto(!menuAbierto)} />
-
+    <Layout onMenu={() => setMenuAbierto((v) => !v)}>
       {menuAbierto && (
         <MenuFiltros
+          filtros={filtros}
+          setFiltros={(f) => { setFiltros(f); setCategoriaAbierta(null); }}
+          generos={generos}
+          total={resultados.length}
           onCerrar={() => setMenuAbierto(false)}
-          busqueda={busqueda}
-          setBusqueda={setBusqueda}
-          genero={genero}
-          setGenero={setGenero}
-          orden={orden}
-          setOrden={setOrden}
-          soloFavoritos={soloFavoritos}
-          setSoloFavoritos={setSoloFavoritos}
         />
       )}
-
-      <main>
-        {error && (
-          <p className="vacio">
-            No se pudo conectar con Django. ¿Está corriendo el servidor?
-          </p>
-        )}
-
-        {!error && (
-          <>
-            {categoriaAbierta ? (
-              <section className="categoria-completa">
-                <button
-                  className="categoria-volver"
-                  onClick={mostrarCategorias}
-                >
-                  ← Volver al catálogo
-                </button>
-
-                <h2>{categoriaAbierta}</h2>
-
-                <p className="card-anio">
-                  Animes disponibles en esta categoría
-                </p>
-
-                <AnimeList
-                  animes={animes.filter(
-                    (a) => a.genero === categoriaAbierta
-                  )}
-                  favoritos={favoritos}
-                  onFavorito={alternarFavorito}
-                />
-              </section>
-            ) : sinFiltros ? (
-              <>
-                <MejoresCalificados animes={mejores} />
-
-                <h2>Catálogo de animes por géneros</h2>
-
-                {generos.length === 0 ? (
-                  <p className="vacio">
-                    Todavía no hay géneros registrados.
-                  </p>
-                ) : (
-                  generos.map((nombre) => {
-                    const animesGenero = animes.filter(
-                      (a) => a.genero === nombre
-                    );
-
-                    return (
-                      <section className="categorias-anime" key={nombre}>
-                        <div className="categoria-encabezado">
-                          <h2>{nombre}</h2>
-
-                          <button
-                            className="ver-mas"
-                            onClick={() => abrirCategoria(nombre)}
-                          >
-                            Ver más →
-                          </button>
-                        </div>
-
-                        <div className="carrusel-genero">
-                          {animesGenero.map(tarjetaAnime)}
-                        </div>
-                      </section>
-                    );
-                  })
-                )}
-              </>
-            ) : (
-              <>
-                <h2>
-                  {soloFavoritos
-                    ? "Mis favoritos"
-                    : genero !== "Todos"
-                    ? genero
-                    : "Resultados de búsqueda"}
-                </h2>
-
-                {lista.length === 0 && (
-                  <p className="vacio">No se encontraron animes.</p>
-                )}
-
-                <AnimeList
-                  animes={lista}
-                  favoritos={favoritos}
-                  onFavorito={alternarFavorito}
-                />
-              </>
-            )}
-          </>
-        )}
-      </main>
-    </>
+      {contenido()}
+    </Layout>
   );
 }
 

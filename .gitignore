@@ -9,6 +9,7 @@ __pycache__/
 # Django
 db.sqlite3
 .env
+staticfiles/
 
 # Node / React
 node_modules/
@@ -16,4 +17,6 @@ dist/
 
 # Editor y sistema
 .vscode/
+.idea/
 .DS_Store
+Thumbs.db

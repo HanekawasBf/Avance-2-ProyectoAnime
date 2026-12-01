@@ -1,100 +1,96 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../api";
+import { useAuth } from "../context/AuthContext";
 import Estrellas from "./Estrellas";
+import SelectorCalificacion from "./SelectorCalificacion";
+
+function formatearFecha(iso) {
+  return new Date(iso).toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function mensajeDeError(error) {
+  if (error.status === 401) return "Tu sesión venció. Inicia sesión de nuevo.";
+  if (error.status === 429) return "Has publicado demasiadas reseñas. Intenta más tarde.";
+  if (error.status === 400 && error.datos) {
+    return Object.values(error.datos).flat().join(" ");
+  }
+  return "No se pudo conectar con el servidor.";
+}
 
 function ReviewList({ animeId, onGuardada }) {
+  const { usuario, cerrarSesion } = useAuth();
   const [resenas, setResenas] = useState([]);
   const [cargando, setCargando] = useState(true);
-  const [autor, setAutor] = useState("");
-  const [calificacion, setCalificacion] = useState("");
+  const [calificacion, setCalificacion] = useState(0);
   const [comentario, setComentario] = useState("");
   const [mensaje, setMensaje] = useState("");
-
-  const url = `http://127.0.0.1:8000/api/animes/${animeId}/resenas/`;
+  const [enviando, setEnviando] = useState(false);
 
   useEffect(() => {
-    fetch(url)
-      .then((res) => res.json())
-      .then((datos) => {
-        setResenas(datos);
-        setCargando(false);
-      })
-      .catch(() => setCargando(false));
+    let activo = true;
+    api.resenas(animeId)
+      .then((datos) => activo && setResenas(datos))
+      .catch(() => {})
+      .finally(() => activo && setCargando(false));
+    return () => { activo = false; };
   }, [animeId]);
 
   async function enviar(e) {
     e.preventDefault();
+    if (!calificacion) {
+      setMensaje("Elige una calificación del 1 al 10.");
+      return;
+    }
     setMensaje("");
-
+    setEnviando(true);
     try {
-      const respuesta = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          autor: autor,
-          calificacion: Number(calificacion),
-          comentario: comentario,
-        }),
-      });
-
-      if (respuesta.ok) {
-        const nueva = await respuesta.json();
-        setResenas([nueva, ...resenas]);
-        setAutor("");
-        setCalificacion("");
-        setComentario("");
-        onGuardada();
-      } else {
-        setMensaje("No se pudo guardar. Revisa que la calificación esté entre 1 y 10.");
-      }
-    } catch {
-      setMensaje("No se pudo conectar con Django.");
+      const nueva = await api.crearResena(animeId, { calificacion, comentario });
+      setResenas((actuales) => [nueva, ...actuales]);
+      setCalificacion(0);
+      setComentario("");
+      onGuardada?.();
+    } catch (error) {
+      if (error.status === 401) cerrarSesion();
+      setMensaje(mensajeDeError(error));
+    } finally {
+      setEnviando(false);
     }
   }
 
   return (
-    <div className="resenas">
-      <h4>Reseñas ({resenas.length})</h4>
+    <section className="resenas" aria-labelledby="titulo-resenas">
+      <h3 id="titulo-resenas">Reseñas ({resenas.length})</h3>
 
-      <form className="resena-form" onSubmit={enviar}>
-        <input
-          type="text"
-          placeholder="Tu nombre"
-          maxLength={80}
-          value={autor}
-          onChange={(e) => setAutor(e.target.value)}
-          required
-        />
-        <input
-          type="number"
-          placeholder="Calificación (1 a 10)"
-          min="1"
-          max="10"
-          value={calificacion}
-          onChange={(e) => setCalificacion(e.target.value)}
-          required
-        />
-        <textarea
-          placeholder="Escribe tu reseña"
-          value={comentario}
-          onChange={(e) => setComentario(e.target.value)}
-          required
-        />
-        {mensaje && <p className="resena-error">{mensaje}</p>}
-        <button type="submit">Publicar reseña</button>
-      </form>
-
-      {cargando && <p className="resena-vacio">Cargando reseñas...</p>}
-      {!cargando && resenas.length === 0 && (
-        <p className="resena-vacio">Aún no hay reseñas. ¡Sé el primero!</p>
+      {usuario ? (
+        <form className="resena-form" onSubmit={enviar}>
+          <p className="resena-vacio">Publicarás como <b>{usuario.username}</b></p>
+          <SelectorCalificacion valor={calificacion} onCambio={setCalificacion} />
+          <textarea placeholder="Escribe tu reseña" aria-label="Tu reseña" maxLength={2000} value={comentario} onChange={(e) => setComentario(e.target.value)} required />
+          {mensaje && <p className="resena-error" role="alert">{mensaje}</p>}
+          <button type="submit" className="boton principal" disabled={enviando}>
+            {enviando ? "Publicando..." : "Publicar reseña"}
+          </button>
+        </form>
+      ) : (
+        <p className="resena-vacio">
+          <Link to="/login" className="enlace">Inicia sesión</Link> para escribir una reseña.
+        </p>
       )}
 
+      {cargando && <p className="resena-vacio">Cargando reseñas...</p>}
+      {!cargando && resenas.length === 0 && <p className="resena-vacio">Aún no hay reseñas. Sé el primero.</p>}
+
       {resenas.map((r) => (
-        <div key={r.id} className="resena">
-          <p className="resena-autor">{r.autor} · <Estrellas valor={r.calificacion} /></p>
+        <article key={r.id} className="resena">
+          <p className="resena-autor">
+            {r.autor} <Estrellas valor={r.calificacion} />
+            <time className="resena-fecha" dateTime={r.fecha}>{formatearFecha(r.fecha)}</time>
+          </p>
           <p className="resena-comentario">{r.comentario}</p>
-        </div>
+        </article>
       ))}
-    </div>
+    </section>
   );
 }
 
